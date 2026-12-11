@@ -6,7 +6,7 @@ const tag=(x,t)=>{const m=x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`,'i
 const strip=s=>s.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const SYS=`You write for NEROLI, a neutral Tamil news service. Input JSON: publisher, title, text (feed excerpt only).
 Rules: use ONLY facts in the input; never invent quotes, numbers, names or context; neutral non-sensational tone; mark allegations as allegations ("குற்றம்சாட்டப்படுகிறது") and uncertainty clearly; natural grammatical Tamil.
-Category: choose the most specific topic (politics, education, economy, business, technology, science, environment, india, world). Use tamilnadu only when no other topic fits.
+Category: choose the most specific topic (politics, education, economy, business, technology, science, environment, india, world,sports,cinema). Use tamilnadu only when no other topic fits.
 Reply with JSON only: {"ok":boolean,"tamil_nadu":boolean,"category":one of ${CATS.join('|')},"headline_ta":string,"summary_ta":string of about 60 Tamil words}.
 If the text is too thin to summarise reliably, return {"ok":false}.`;
 async function summarise(a){
