@@ -81,7 +81,7 @@ dialog h2{font-size:1.7rem;font-weight:800;margin:.4rem 0 .8rem}
 <p class="mo">உண்மைக்கு முன்னுரிமை. செய்திக்கு பொறுப்பு. மக்களுக்கு வெளிச்சம்.</p></div></footer>
 <dialog id="dlg" aria-labelledby="dt"><div id="dc"></div><button class="btn" id="dx">மூடு</button></dialog>
 <script>
-const CATS=[['','முகப்பு'],['tamilnadu','தமிழ்நாடு'],['politics','அரசியல்'],['education','கல்வி'],['economy','பொருளாதாரம்'],['business','வணிகம்'],['technology','தொழில்நுட்பம்'],['science','அறிவியல்'],['environment','சுற்றுச்சூழல்'],['india','இந்தியா'],['world','உலகம்']];
+const CATS=[['','முகப்பு'],['tamilnadu','தமிழ்நாடு'],['politics','அரசியல்'],['education','கல்வி'],['economy','பொருளாதாரம்'],['business','வணிகம்'],['technology','தொழில்நுட்பம்'],['science','அறிவியல்'],['environment','சுற்றுச்சூழல்'],['india','இந்தியா'],['world','உலகம்'],['sports','விளையாட்டு'],['cinema','சினிமா'],];
 const NM=Object.fromEntries(CATS),$=s=>document.querySelector(s);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const fmt=d=>new Date(d).toLocaleString('ta-IN',{dateStyle:'medium',timeStyle:'short'});
