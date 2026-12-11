@@ -25,14 +25,15 @@ export default async()=>{
   if(!KEY){await log('error',null,'GEMINI_API_KEY missing; ingestion skipped');return new Response('no key',{status:500})}
   const last=await db`SELECT at FROM feed_log WHERE level='run' ORDER BY at DESC LIMIT 1`;
   if(last[0]&&Date.now()-new Date(last[0].at)<REFRESH*60000-30000)return new Response('too soon');
-  let done=0;
-  for(const s of sources()){
+  let done=0;const PER=2;
+  for(const s of sources().sort(()=>Math.random()-.5)){
     try{
       const res=await fetch(s.feed,{headers:{'User-Agent':'NEROLI-Aggregator/1.0 (+feed reader)'},signal:AbortSignal.timeout(15000)});
       if(!res.ok)throw new Error('feed HTTP '+res.status);
       const items=[...(await res.text()).matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(m=>m[0]);
+      let n=0
       for(const it of items){
-        if(done>=MAX)break;
+        if(done>=MAX||n>=PER)break;
         const title=strip(tag(it,'title')),text=strip(tag(it,'description')),url=allowedUrl(tag(it,'link'),s.domains),pub=new Date(tag(it,'pubDate'));
         const age=Date.now()-pub;
         if(!title||!url||isNaN(pub)||age<-3.6e6||age>7*864e5||text.length<80)continue;      // URL + date validation, thin items skipped
@@ -44,7 +45,7 @@ export default async()=>{
           if(!j){await log('skip',s.id,'not published: '+title.slice(0,80));continue}
           await db`INSERT INTO articles(url,title_key,title_orig,publisher,source_id,source_type,category,headline_ta,summary_ta,published_at,image_url)
             VALUES(${url},${key},${title},${s.name},${s.id},${s.type},${j.category},${j.headline_ta.trim()},${j.summary_ta.trim()},${pub.toISOString()},${im}) ON CONFLICT DO NOTHING`;
-          done++;
+          done++;n++;
         }catch(e){await log('error',s.id,'item: '+e.message)}
       }
     }catch(e){await log('error',s.id,'feed: '+e.message)}
