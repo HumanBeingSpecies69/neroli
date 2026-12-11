@@ -1,0 +1,8 @@
+{
+ "sources": [
+  {"id":"thehindu-tn","name":"The Hindu (Tamil Nadu)","type":"news","enabled":true,"feed":"https://www.thehindu.com/news/national/tamil-nadu/feeder/default.rss","domains":["thehindu.com"],"category":"tamilnadu","tnOnly":false},
+  {"id":"bbc-tamil","name":"BBC News தமிழ்","type":"news","enabled":true,"feed":"https://feeds.bbci.co.uk/tamil/rss.xml","domains":["bbc.com","bbc.co.uk"],"category":"world","tnOnly":true},
+  {"id":"pib-tn","name":"Press Information Bureau","type":"official","enabled":false,"feed":"https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3","domains":["pib.gov.in"],"category":"india","tnOnly":true}
+ ],
+ "tnKeywords":["tamil nadu","tamilnadu","chennai","madurai","coimbatore","trichy","tiruchi","salem","tirunelveli","vellore","erode","thanjavur","stalin","தமிழ்நாடு","தமிழகம்","சென்னை","மதுரை","கோவை","திருச்சி","சேலம்","நெல்லை"]
+}
