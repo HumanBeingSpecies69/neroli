@@ -1,0 +1,53 @@
+import {sql,sources,keywords,allowedUrl,titleKey,CATS} from './_lib.mjs';
+export const config={schedule:'*/30 * * * *'}; // Netlify requires a static cron; REFRESH_MINUTES gates it further
+const KEY=process.env.GEMINI_API_KEY, MODEL=process.env.GEMINI_MODEL||'gemini-2.5-flash';
+const MAX=+process.env.MAX_PER_RUN||10, REFRESH=+process.env.REFRESH_MINUTES||30;
+const tag=(x,t)=>{const m=x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`,'i'));return m?m[1].replace(/<!\[CDATA\[|\]\]>/g,'').trim():''};
+const strip=s=>s.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const SYS=`You write for NEROLI, a neutral Tamil news service. Input JSON: publisher, title, text (feed excerpt only).
+Rules: use ONLY facts in the input; never invent quotes, numbers, names or context; neutral non-sensational tone; mark allegations as allegations ("குற்றம்சாட்டப்படுகிறது") and uncertainty clearly; natural grammatical Tamil.
+Reply with JSON only: {"ok":boolean,"tamil_nadu":boolean,"category":one of ${CATS.join('|')},"headline_ta":string,"summary_ta":string of about 60 Tamil words}.
+If the text is too thin to summarise reliably, return {"ok":false}.`;
+async function summarise(a){
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,{method:'POST',headers:{'x-goog-api-key':KEY,'content-type':'application/json'},
+    body:JSON.stringify({systemInstruction:{parts:[{text:SYS}]},contents:[{role:'user',parts:[{text:JSON.stringify({publisher:a.publisher,title:a.title,text:a.text})}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}})});
+  if(!r.ok)throw new Error('AI HTTP '+r.status);
+  const t=(await r.json()).candidates?.[0]?.content?.parts?.[0]?.text||'';
+  const j=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+  if(!j.ok||!j.tamil_nadu&&a.tnOnly)return null;
+  const words=(j.summary_ta||'').trim().split(/\s+/).length;
+  if(!CATS.includes(j.category)||!j.headline_ta||words<30||words>100||/https?:\/\//.test(j.summary_ta))return null; // output validation
+  return j;
+}
+export default async()=>{
+  const db=sql();const log=(level,source_id,message)=>db`INSERT INTO feed_log(level,source_id,message) VALUES(${level},${source_id},${String(message).slice(0,500)})`;
+  if(!KEY){await log('error',null,'GEMINI_API_KEY missing; ingestion skipped');return new Response('no key',{status:500})}
+  const last=await db`SELECT at FROM feed_log WHERE level='run' ORDER BY at DESC LIMIT 1`;
+  if(last[0]&&Date.now()-new Date(last[0].at)<REFRESH*60000-30000)return new Response('too soon');
+  let done=0;
+  for(const s of sources()){
+    try{
+      const res=await fetch(s.feed,{headers:{'User-Agent':'NEROLI-Aggregator/1.0 (+feed reader)'},signal:AbortSignal.timeout(15000)});
+      if(!res.ok)throw new Error('feed HTTP '+res.status);
+      const items=[...(await res.text()).matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(m=>m[0]);
+      for(const it of items){
+        if(done>=MAX)break;
+        const title=strip(tag(it,'title')),text=strip(tag(it,'description')),url=allowedUrl(tag(it,'link'),s.domains),pub=new Date(tag(it,'pubDate'));
+        const age=Date.now()-pub;
+        if(!title||!url||isNaN(pub)||age<-3.6e6||age>7*864e5||text.length<80)continue;      // URL + date validation, thin items skipped
+        const key=titleKey(title);const im=(it.match(/<(?:media:thumbnail|media:content|enclosure)[^>]*?url="(https:\/\/[^"]+)"/i)||[])[1]||null;
+        if((await db`SELECT 1 FROM articles WHERE url=${url} OR title_key=${key} LIMIT 1`).length)continue; // duplicates
+        if(s.tnOnly&&!keywords.some(k=>(title+' '+text).toLowerCase().includes(k)))continue;
+        try{
+          const j=await summarise({publisher:s.name,title,text,tnOnly:s.tnOnly});
+          if(!j){await log('skip',s.id,'not published: '+title.slice(0,80));continue}
+          await db`INSERT INTO articles(url,title_key,title_orig,publisher,source_id,source_type,category,headline_ta,summary_ta,published_at,image_url)
+            VALUES(${url},${key},${title},${s.name},${s.id},${s.type},${j.category},${j.headline_ta.trim()},${j.summary_ta.trim()},${pub.toISOString()},${im}) ON CONFLICT DO NOTHING`;
+          done++;
+        }catch(e){await log('error',s.id,'item: '+e.message)}
+      }
+    }catch(e){await log('error',s.id,'feed: '+e.message)}
+  }
+  await log('run',null,`published ${done}`);
+  return new Response(`published ${done}`);
+};
