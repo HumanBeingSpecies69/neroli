@@ -18,4 +18,45 @@ async function summarise(a){
   const t=(await r.json()).candidates?.[0]?.content?.parts?.[0]?.text||'';
   const j=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
   if(!j.ok||!j.tamil_nadu&&a.tnOnly)return null;
-  const words=(j.summary_ta||'').trim().split(/\s+/).
+  const words=(j.summary_ta||'').trim().split(/\s+/).length;
+  if(!CATS.includes(j.category)||!j.headline_ta||words<30||words>100||/https?:\/\//.test(j.summary_ta))return null;
+  return j;
+}
+export default async()=>{
+  const t0=Date.now();
+  const db=sql();const log=(level,source_id,message)=>db`INSERT INTO feed_log(level,source_id,message) VALUES(${level},${source_id},${String(message).slice(0,500)})`;
+  if(!KEY){await log('error',null,'GEMINI_API_KEY missing; ingestion skipped');return new Response('no key',{status:500})}
+  const last=await db`SELECT at FROM feed_log WHERE level='run' ORDER BY at DESC LIMIT 1`;
+  if(last[0]&&Date.now()-new Date(last[0].at)<REFRESH*60000-120000)return new Response('too soon');
+  await log('run',null,'started');
+  let done=0,calls=0,stop=false;
+  for(const s of [...sources()].sort(()=>Math.random()-.5)){
+    if(stop)break;
+    try{
+      const res=await fetch(s.feed,{headers:{'User-Agent':'NEROLI-Aggregator/1.0 (+feed reader)'},signal:AbortSignal.timeout(10000)});
+      if(!res.ok)throw new Error('feed HTTP '+res.status);
+      const items=[...(await res.text()).matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(m=>m[0]);
+      for(const it of items){
+        if(done>=MAX||calls>=CALLS||Date.now()-t0>20000){stop=true;break}
+        const title=strip(tag(it,'title')),text=strip(tag(it,'description')),url=allowedUrl(tag(it,'link'),s.domains),pub=new Date(tag(it,'pubDate'));
+        const age=Date.now()-pub;
+        if(!title||!url||isNaN(pub)||age<-3.6e6||age>7*864e5||text.length<80)continue;
+        const key=titleKey(title);const im=(it.match(/<(?:media:thumbnail|media:content|enclosure)[^>]*?url="(https:\/\/[^"]+)"/i)||[])[1]||null;
+        if((await db`SELECT 1 FROM articles WHERE url=${url} OR title_key=${key} LIMIT 1`).length)continue;
+        if(s.tnOnly&&!keywords.some(k=>(title+' '+text).toLowerCase().includes(k)))continue;
+        if((await db`SELECT 1 FROM feed_log WHERE level='skip' AND message=${url} LIMIT 1`).length)continue;
+        try{
+          if(calls>0)await sleep(1500);
+          calls++;
+          const j=await summarise({publisher:s.name,title,text,tnOnly:s.tnOnly});
+          if(!j){await log('skip',s.id,url);continue}
+          await db`INSERT INTO articles(url,title_key,title_orig,publisher,source_id,source_type,category,headline_ta,summary_ta,published_at,image_url)
+            VALUES(${url},${key},${title},${s.name},${s.id},${s.type},${j.category},${j.headline_ta.trim()},${j.summary_ta.trim()},${pub.toISOString()},${im}) ON CONFLICT DO NOTHING`;
+          done++;
+        }catch(e){await log('error',s.id,'item: '+e.message);if(e.quota){stop=true;break}}
+      }
+    }catch(e){await log('error',s.id,'feed: '+e.message)}
+  }
+  await log('info',null,`published ${done}, AI calls ${calls}`);
+  return new Response(`published ${done}`);
+};
